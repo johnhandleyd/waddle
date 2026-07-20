@@ -21,6 +21,7 @@ import torch
 from dataset import PATCHES_DIR, SeaIceDataset
 from model import resnet
 from model.resnet import CHECKPOINT_DIR
+from raster_utils import patch_to_rgb
 from split import split_data
 
 logging.basicConfig(
@@ -29,19 +30,6 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 logger = logging.getLogger(__name__)
-
-
-def normalise_rgb(arr: np.ndarray) -> np.ndarray:
-    lo, hi = np.percentile(arr, 2), np.percentile(arr, 98)
-    return np.clip((arr - lo) / (hi - lo + 1e-6), 0, 1)
-
-
-def patch_to_rgb(patch: np.ndarray) -> np.ndarray:
-    """(10, 256, 256) raw band stack -> false-colour RGB (NIR-Red-Green)."""
-    b08, b04, b03 = patch[3], patch[2], patch[1]
-    return np.stack(
-        [normalise_rgb(b08), normalise_rgb(b04), normalise_rgb(b03)], axis=-1
-    )
 
 
 def collect_predictions(subset, dataset, model):

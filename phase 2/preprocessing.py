@@ -14,6 +14,8 @@ import rasterio.warp
 from rasterio.enums import Resampling
 from shapely.geometry import box
 
+from raster_utils import find_inside, vsizip
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s - %(message)s",
@@ -27,6 +29,13 @@ COASTLINE_DIR = Path(__file__).parent / "data" / "coastline"
 
 BANDS_10M = ["B02", "B03", "B04", "B08"]
 BANDS_20M = ["B05", "B06", "B07", "B8A", "B11", "B12"]
+
+# Scenes excluded entirely: sensor striping spread broadly enough across the
+# scene that artifact_score can't cleanly separate corrupted patches from
+# real ice texture (both produce similar roughness scores). See README.
+BLOCKLISTED_SCENES = [
+    "20241211T210529",  # widespread diagonal striping artifact
+]
 
 
 def parse_s2_date(path: Path) -> dt.date:
@@ -45,22 +54,11 @@ def find_amsr2_file(date: dt.date) -> Path:
     return matches[0]
 
 
-def _find_inside(zf: zipfile.ZipFile, suffix: str) -> str:
-    for name in zf.namelist():
-        if name.endswith(suffix):
-            return name
-    raise FileNotFoundError(f"No file ending with {suffix!r} in zip")
-
-
-def _vsizip(zip_path: Path, inner: str) -> str:
-    return f"/vsizip/{zip_path}/{inner}"
-
-
 def _s2_crs_transform(zip_path: Path):
     """Return the CRS, affine transform, and bounds of the S2 10m grid."""
     with zipfile.ZipFile(zip_path) as zf:
-        inner = _find_inside(zf, f"_{BANDS_10M[0]}_10m.jp2")
-        with rasterio.open(_vsizip(zip_path, inner)) as src:
+        inner = find_inside(zf, f"_{BANDS_10M[0]}_10m.jp2")
+        with rasterio.open(vsizip(zip_path, inner)) as src:
             return src.crs, src.transform, src.bounds
 
 
@@ -122,23 +120,23 @@ def load_s2_bands(zip_path: Path) -> Tuple[np.ndarray, int, int]:
     Returns the stack plus the grid dimensions (h, w) for use by subsequent loaders.
     """
     with zipfile.ZipFile(zip_path) as zf:
-        ref_inner = _find_inside(zf, f"_{BANDS_10M[0]}_10m.jp2")
-        with rasterio.open(_vsizip(zip_path, ref_inner)) as src:
+        ref_inner = find_inside(zf, f"_{BANDS_10M[0]}_10m.jp2")
+        with rasterio.open(vsizip(zip_path, ref_inner)) as src:
             h, w = src.height, src.width
         logger.info("Reference grid: %d x %d px", h, w)
 
         bands = []
         for band in BANDS_10M:
-            inner = _find_inside(zf, f"_{band}_10m.jp2")
-            with rasterio.open(_vsizip(zip_path, inner)) as src:
+            inner = find_inside(zf, f"_{band}_10m.jp2")
+            with rasterio.open(vsizip(zip_path, inner)) as src:
                 arr = src.read(1).astype(np.float32)
                 bands.append(arr)
                 logger.debug("Band %s shape: %s", band, arr.shape)
             logger.info("Loaded 10m band %s", band)
 
         for band in BANDS_20M:
-            inner = _find_inside(zf, f"_{band}_20m.jp2")
-            with rasterio.open(_vsizip(zip_path, inner)) as src:
+            inner = find_inside(zf, f"_{band}_20m.jp2")
+            with rasterio.open(vsizip(zip_path, inner)) as src:
                 data = src.read(1, out_shape=(h, w), resampling=Resampling.bilinear)
                 arr = data.astype(np.float32)
                 bands.append(arr)
@@ -159,8 +157,8 @@ def load_scl(zip_path: Path, h: int, w: int) -> np.ndarray:
     """
     logger.info("Loading SCL file...")
     with zipfile.ZipFile(zip_path) as zf:
-        inner = _find_inside(zf, "_SCL_20m.jp2")
-        with rasterio.open(_vsizip(zip_path, inner)) as src:
+        inner = find_inside(zf, "_SCL_20m.jp2")
+        with rasterio.open(vsizip(zip_path, inner)) as src:
             data = src.read(1, out_shape=(h, w), resampling=Resampling.nearest)
             arr = data.astype(np.uint8)
             logger.debug("SCL shape: %s", arr.shape)
@@ -211,7 +209,7 @@ PATCH_SIZE = 256
 CLOUD_MAX_FRACTION = 0.20  # discard patch if more than 20% cloud/shadow
 OCEAN_MIN_FRACTION = 0.50  # discard patch if less than 50% usable ocean (water/ice)
 INVALID_MAX_FRACTION = 0.05  # discard patch if more than 5% no-data/saturated pixels
-ARTIFACT_SCORE_MAX = 1.2  # discard patch if any band's roughness score exceeds this
+ARTIFACT_SCORE_MAX = 1.0  # discard patch if any band's roughness score exceeds this
 
 OUTPUT_DIR = Path(__file__).parent / "data" / "patches"
 MANIFEST_PATH = Path(__file__).parent / "data" / "manifest.csv"
@@ -343,6 +341,10 @@ def pipeline():
     all_rows = []
     for zip_path in sorted(S2_PATH.glob("*.zip")):
         logger.info("=== Processing: %s ===", zip_path.name)
+
+        if any(blocked in zip_path.name for blocked in BLOCKLISTED_SCENES):
+            logger.warning("Skipping - scene is blocklisted (%s)", zip_path.name)
+            continue
 
         date = parse_s2_date(zip_path)
         logger.info("Acquisition date: %s", date)
