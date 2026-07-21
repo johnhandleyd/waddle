@@ -4,6 +4,7 @@ Download Sentinel-2 L2A (CDSE) and AMSR2 sea ice concentration (NSIDC).
 Set credentials in a .env file at the phase 2 root — see .env.example.
 """
 
+import calendar
 import logging
 import os
 from pathlib import Path
@@ -24,7 +25,10 @@ logger = logging.getLogger(__name__)
 # ── Config ────────────────────────────────────────────────────────────────────
 TILE_ID = "T58CEU"
 YEARS = [2019, 2020, 2021, 2022, 2023, 2024, 2025]
-MONTHS = (10, 11, 12)  # Oct–Dec only, avoids polar night
+# Oct-Dec: spring/early-summer melt onset. Jan-Mar: peak melt season through
+# early freeze-up — adds low/mixed concentration examples. Apr-Sep (polar
+# night) is still excluded; S2 needs sunlight.
+MONTHS = (1, 2, 3, 10, 11, 12)
 CLOUD_MAX = 10  # percent
 MCMURDO_BBOX = (163.0, -78.5, 167.0, -77.0)  # (W, S, E, N)
 
@@ -60,18 +64,23 @@ def _cdse_token() -> str:
     return resp.json()["access_token"]
 
 
-# ── Sentinel-2 ────────────────────────────────────────────────────────────────
-def _s2_date_ranges():
-    """Yield (start, end) ISO strings for each Oct–Dec window across YEARS."""
+# ── Shared date windows ───────────────────────────────────────────────────────
+def _month_windows():
+    """Yield (year, start_date, end_date) as plain ISO dates for each configured
+    month across YEARS. Single source of truth for both S2 and AMSR2 queries,
+    so they can't drift out of sync when MONTHS changes.
+    """
     for year in YEARS:
         for month in MONTHS:
-            import calendar
-
             last_day = calendar.monthrange(year, month)[1]
-            yield (
-                f"{year}-{month:02d}-01T00:00:00.000Z",
-                f"{year}-{month:02d}-{last_day}T23:59:59.999Z",
-            )
+            yield year, f"{year}-{month:02d}-01", f"{year}-{month:02d}-{last_day}"
+
+
+# ── Sentinel-2 ────────────────────────────────────────────────────────────────
+def _s2_date_ranges():
+    """Yield (start, end) ISO datetime strings for each configured month window."""
+    for _year, start, end in _month_windows():
+        yield f"{start}T00:00:00.000Z", f"{end}T23:59:59.999Z"
 
 
 def query_sentinel2(token: str) -> list[dict]:
@@ -151,24 +160,24 @@ def download_coastline():
 
 # ── AMSR2 ─────────────────────────────────────────────────────────────────────
 def download_amsr2():
-    """Download AU_SI12 (12.5 km daily sea ice concentration) for each Oct–Dec window."""
+    """Download AU_SI12 (12.5 km daily sea ice concentration) for each configured
+    month window — must stay aligned with the S2 query, via _month_windows().
+    """
     earthaccess.login(
         strategy="environment"
     )  # reads EARTHDATA_USERNAME / EARTHDATA_PASSWORD
     AMSR2_DIR.mkdir(parents=True, exist_ok=True)
 
-    for year in YEARS:
-        start = f"{year}-10-01"
-        end = f"{year}-12-31"
+    for year, start, end in _month_windows():
         logger.info("Querying AMSR2 %s → %s", start, end)
         results = earthaccess.search_data(
             short_name="AU_SI12",
             temporal=(start, end),
             bounding_box=MCMURDO_BBOX,
         )
-        logger.info("Found %d AMSR2 granules for %d", len(results), year)
+        logger.info("Found %d AMSR2 granules for %s → %s", len(results), start, end)
         if not results:
-            logger.warning("No granules found for %d, skipping.", year)
+            logger.warning("No granules found for %s → %s, skipping.", start, end)
             continue
         earthaccess.download(results, local_path=str(AMSR2_DIR / str(year)))
 
