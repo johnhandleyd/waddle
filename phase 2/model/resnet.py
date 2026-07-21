@@ -10,7 +10,7 @@ from tqdm import tqdm
 
 logger = logging.getLogger(__name__)
 
-CHECKPOINT_DIR = Path(__file__).parent.parent / "checkpoints"
+CHECKPOINT_DIR = Path(__file__).parent.parent / "data" / "checkpoints" / "checkpoints"
 
 
 class ResNet18MS(ResNet):
@@ -58,7 +58,11 @@ class ResNet18MS(ResNet):
                 pbar.set_postfix(loss=f"{loss.item():.4f}")
 
             val_loss, mae = self.validate(val_data, batch_size)
+            lr_before = self.optimizer.param_groups[0]["lr"]
             self.scheduler.step(val_loss)
+            lr_after = self.optimizer.param_groups[0]["lr"]
+            if lr_after < lr_before:
+                logger.info("Learning rate reduced: %.2e -> %.2e", lr_before, lr_after)
             self.train()
             self.save(CHECKPOINT_DIR / f"epoch_{step + 1}.pth")
 

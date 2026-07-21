@@ -10,7 +10,7 @@ from tqdm import tqdm
 
 logger = logging.getLogger(__name__)
 
-CHECKPOINT_DIR = Path(__file__).parent.parent / "checkpoints"
+CHECKPOINT_DIR = Path(__file__).parent.parent / "data" / "checkpoints" / "checkpoints"
 
 
 class ResNet18MS(ResNet):
