@@ -10,7 +10,7 @@ from tqdm import tqdm
 
 logger = logging.getLogger(__name__)
 
-CHECKPOINT_DIR = Path(__file__).parent.parent / "checkpoints"
+CHECKPOINT_DIR = Path(__file__).parent.parent / "data" / "checkpoints" / "checkpoints"
 
 
 class ResNet18MS(ResNet):
@@ -75,7 +75,7 @@ class ResNet18MS(ResNet):
 
         val_loss /= num_batches
         correct /= size
-        logger.info("Val — Accuracy: %.1f%%, Avg loss: %.6f", 100 * correct, val_loss)
+        logger.info("Val - Accuracy: %.1f%%, Avg loss: %.6f", 100 * correct, val_loss)
 
     def test(self, test_data: Subset, batch_size):
         self.eval()
@@ -95,7 +95,7 @@ class ResNet18MS(ResNet):
                 correct += (pred.argmax(1) == y).type(torch.float).sum().item()
         test_loss /= num_batches
         correct /= size
-        logger.info("Test — Accuracy: %.1f%%, Avg loss: %.6f", 100 * correct, test_loss)
+        logger.info("Test - Accuracy: %.1f%%, Avg loss: %.6f", 100 * correct, test_loss)
 
     def save(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)

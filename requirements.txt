@@ -1,0 +1,12 @@
+requests==2.34.2
+earthaccess==0.17.0
+python-dotenv==1.2.2
+tqdm==4.68.4
+matplotlib==3.11.0
+rasterio==1.5.0
+torch==2.12.1+cu132
+torchvision==0.27.1+cu132
+geopandas==1.1.4
+h5py==3.16.0
+shapely==2.1.2
+numpy==2.4.4
