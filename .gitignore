@@ -210,6 +210,6 @@ __marimo__/
 .context/
 data/
 checkpoints/
-checkpoints_v1/
 test.py
 phase 1/scripts/
+notes.md
