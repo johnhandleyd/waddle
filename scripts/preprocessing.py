@@ -3,7 +3,6 @@ import datetime as dt
 import logging
 import zipfile
 from pathlib import Path
-from typing import Tuple
 
 import geopandas as gpd
 import h5py
@@ -112,7 +111,7 @@ def build_land_mask(zip_path: Path, h: int, w: int) -> np.ndarray:
     return mask.astype(bool)
 
 
-def load_s2_bands(zip_path: Path) -> Tuple[np.ndarray, int, int]:
+def load_s2_bands(zip_path: Path) -> tuple[np.ndarray, int, int]:
     """Load 10 S2 bands from a zip into a (10, H, W) float32 array.
 
     10m bands (B02/03/04/08) are read at native resolution.
@@ -170,7 +169,7 @@ AMSR2_LAT = "HDFEOS/GRIDS/SpPolarGrid12km/lat"
 AMSR2_LON = "HDFEOS/GRIDS/SpPolarGrid12km/lon"
 
 
-def load_amsr2_grid(amsr2_path: Path) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+def load_amsr2_grid(amsr2_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Load the AMSR2 Southern Hemisphere ice concentration grid for one day.
 
     Returns (ice, lat, lon) arrays of shape (664, 632).
@@ -345,14 +344,14 @@ def cut_patches(
 
 def pipeline():
     all_rows = []
-    for zip_path in sorted(S2_PATH.glob("*.zip")):
-        logger.info("=== Processing: %s ===", zip_path.name)
+    for s2_zip_path in sorted(S2_PATH.glob("*.zip")):
+        logger.info("=== Processing: %s ===", s2_zip_path.name)
 
-        if any(blocked in zip_path.name for blocked in BLOCKLISTED_SCENES):
-            logger.warning("Skipping - scene is blocklisted (%s)", zip_path.name)
+        if any(blocked in s2_zip_path.name for blocked in BLOCKLISTED_SCENES):
+            logger.warning("Skipping - scene is blocklisted (%s)", s2_zip_path.name)
             continue
 
-        date = parse_s2_date(zip_path)
+        date = parse_s2_date(s2_zip_path)
         logger.info("Acquisition date: %s", date)
 
         try:
@@ -362,13 +361,13 @@ def pipeline():
             logger.warning("Skipping - %s", e)
             continue
 
-        stack, h, w = load_s2_bands(zip_path)
-        scl = load_scl(zip_path, h, w)
-        land_mask = build_land_mask(zip_path, h, w)
+        stack, h, w = load_s2_bands(s2_zip_path)
+        scl = load_scl(s2_zip_path, h, w)
+        land_mask = build_land_mask(s2_zip_path, h, w)
         ice, amsr2_lat, amsr2_lon = load_amsr2_grid(amsr2_path)
 
         scene_rows = cut_patches(
-            zip_path, stack, scl, land_mask, ice, amsr2_lat, amsr2_lon
+            s2_zip_path, stack, scl, land_mask, ice, amsr2_lat, amsr2_lon
         )
         all_rows.extend(scene_rows)
 
